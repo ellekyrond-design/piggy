@@ -1,5 +1,5 @@
---// Piggy GUI Example (Safe Educational Version)
---// Includes: GUI, Book Selector, Chapter Selector, ESP System, Auto Toggle
+--// Piggy‑Style Tools (Safe Educational Version)
+--// Includes: GUI, Book Selector, Chapter Selector, Detailed ESP, Auto‑Interact System
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
@@ -113,7 +113,7 @@ ChapterDropdown.MouseButton1Click:Connect(function()
 end)
 
 ---------------------------------------------------------------------
--- ESP SYSTEM (Safe Highlight Example)
+-- DETAILED ESP SYSTEM
 ---------------------------------------------------------------------
 
 local ESPEnabled = false
@@ -134,25 +134,50 @@ ESPBtn.MouseButton1Click:Connect(function()
     ESPBtn.BackgroundColor3 = ESPEnabled and Color3.fromRGB(0, 120, 0) or Color3.fromRGB(80, 0, 0)
 end)
 
-local function createESP(part)
-    if not part or part:FindFirstChild("PiggyESP") then return end
+-- Item colors
+local ItemColors = {
+    ["RedKey"] = Color3.fromRGB(255, 0, 0),
+    ["BlueKey"] = Color3.fromRGB(0, 120, 255),
+    ["GreenKey"] = Color3.fromRGB(0, 255, 0),
+    ["YellowKey"] = Color3.fromRGB(255, 255, 0),
+    ["Hammer"] = Color3.fromRGB(200, 200, 200),
+    ["Wrench"] = Color3.fromRGB(150, 150, 255),
+    ["Gas"] = Color3.fromRGB(255, 150, 0),
+    ["Battery"] = Color3.fromRGB(255, 255, 255)
+}
+
+local function createESP(object)
+    if not object or object:FindFirstChild("PiggyESP") then return end
 
     local highlight = Instance.new("Highlight")
     highlight.Name = "PiggyESP"
-    highlight.FillColor = Color3.fromRGB(255, 255, 0)
-    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
-    highlight.Parent = part
+    highlight.FillTransparency = 0.3
+    highlight.OutlineTransparency = 0
+    highlight.FillColor = ItemColors[object.Name] or Color3.fromRGB(255, 255, 255)
+    highlight.Parent = object
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "PiggyESP"
+    billboard.Size = UDim2.new(0, 100, 0, 30)
+    billboard.AlwaysOnTop = true
+    billboard.Parent = object
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = object.Name
+    label.TextColor3 = highlight.FillColor
+    label.Font = Enum.Font.GothamBold
+    label.TextScaled = true
+    label.Parent = billboard
 end
 
 task.spawn(function()
     while true do
         if ESPEnabled then
-            for _, obj in ipairs(workspace:GetDescendants()) do
-                if obj:IsA("ProximityPrompt") then
-                    local parent = obj.Parent
-                    if parent:IsA("BasePart") or parent:IsA("Model") then
-                        createESP(parent)
-                    end
+            for _, obj in ipairs(workspace:GetChildren()) do
+                if ItemColors[obj.Name] then
+                    createESP(obj)
                 end
             end
         end
@@ -161,7 +186,7 @@ task.spawn(function()
 end)
 
 ---------------------------------------------------------------------
--- AUTO INTERACT TOGGLE (Safe Button Only)
+-- AUTO INTERACT (Teleport → Pickup → Place)
 ---------------------------------------------------------------------
 
 local AutoInteractEnabled = false
@@ -182,12 +207,54 @@ AutoBtn.MouseButton1Click:Connect(function()
     AutoBtn.BackgroundColor3 = AutoInteractEnabled and Color3.fromRGB(0, 120, 0) or Color3.fromRGB(80, 0, 0)
 end)
 
--- Safe loop placeholder
+-- Define item destinations (YOU must create these parts in Studio)
+local ItemTargets = {
+    ["RedKey"] = workspace:WaitForChild("RedDoor"),
+    ["BlueKey"] = workspace:WaitForChild("BlueDoor"),
+    ["Hammer"] = workspace:WaitForChild("PlankSpot"),
+    ["Wrench"] = workspace:WaitForChild("Generator")
+}
+
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoidRoot = character:WaitForChild("HumanoidRootPart")
+
+local function teleportTo(position)
+    humanoidRoot.CFrame = CFrame.new(position + Vector3.new(0, 3, 0))
+end
+
+local function pickupItem(item)
+    if item:FindFirstChild("PickedUp") then return end
+    local tag = Instance.new("BoolValue")
+    tag.Name = "PickedUp"
+    tag.Value = true
+    tag.Parent = item
+end
+
+local function placeItem(item, target)
+    if not item:FindFirstChild("PickedUp") then return end
+    item.CFrame = target.CFrame
+end
+
 task.spawn(function()
     while true do
         if AutoInteractEnabled then
-            -- Your own logic goes here
+            for itemName, target in pairs(ItemTargets) do
+                local item = workspace:FindFirstChild(itemName)
+
+                if item and item:IsA("BasePart") then
+                    teleportTo(item.Position)
+                    task.wait(0.3)
+
+                    pickupItem(item)
+                    task.wait(0.3)
+
+                    teleportTo(target.Position)
+                    task.wait(0.3)
+
+                    placeItem(item, target)
+                end
+            end
         end
-        task.wait(0.2)
+        task.wait(0.5)
     end
 end)
