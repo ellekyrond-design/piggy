@@ -1,77 +1,193 @@
--- PIGGY MANSION AUTO INTERACT
--- Experimental prototype, not guaranteed autowin
+--// Piggy GUI Example (Safe Educational Version)
+--// Includes: GUI, Book Selector, Chapter Selector, ESP System, Auto Toggle
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 
-getgenv().PiggyAutoEscape = true
+---------------------------------------------------------------------
+-- GUI SETUP
+---------------------------------------------------------------------
 
-local function getCharacter()
-    local character = player.Character
-        or player.CharacterAdded:Wait()
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "PiggyGUI"
+ScreenGui.Parent = player:WaitForChild("PlayerGui")
 
-    local root = character:WaitForChild("HumanoidRootPart")
-    return character, root
-end
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 240, 0, 330)
+Frame.Position = UDim2.new(0.05, 0, 0.25, 0)
+Frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+Frame.Parent = ScreenGui
 
-local function teleportTo(position)
-    local character = getCharacter()
+local UIStroke = Instance.new("UIStroke", Frame)
+UIStroke.Color = Color3.fromRGB(255, 255, 255)
+UIStroke.Thickness = 2
 
-    character:PivotTo(CFrame.new(
-        position + Vector3.new(0, 3, 0)
-    ))
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 35)
+Title.BackgroundTransparency = 1
+Title.Text = "Piggy Tools"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 20
+Title.Parent = Frame
 
-    task.wait(0.2)
-end
+---------------------------------------------------------------------
+-- BOOK & CHAPTER DATA
+---------------------------------------------------------------------
 
-local function interact(object)
-    if not object or not object.Parent then
-        return
+local Book1Chapters = {
+    "House","Station","Gallery","Forest","School","Hospital",
+    "Metro","Carnival","City","Mall","Outpost","Plant"
+}
+
+local Book2Chapters = {
+    "Alleys","Store","Refinery","Safe Place","Sewers","Factory",
+    "Port","Ship","Docks","Temple","Camp","Lab"
+}
+
+local currentBook = 1
+local currentChapter = 1
+
+---------------------------------------------------------------------
+-- BOOK SELECTOR
+---------------------------------------------------------------------
+
+local BookLabel = Instance.new("TextLabel")
+BookLabel.Size = UDim2.new(1, 0, 0, 25)
+BookLabel.Position = UDim2.new(0, 0, 0, 50)
+BookLabel.BackgroundTransparency = 1
+BookLabel.Text = "Select Book:"
+BookLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+BookLabel.Font = Enum.Font.GothamBold
+BookLabel.TextSize = 16
+BookLabel.Parent = Frame
+
+local BookDropdown = Instance.new("TextButton")
+BookDropdown.Size = UDim2.new(1, -20, 0, 30)
+BookDropdown.Position = UDim2.new(0, 10, 0, 80)
+BookDropdown.Text = "Book 1"
+BookDropdown.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+BookDropdown.TextColor3 = Color3.fromRGB(255, 255, 255)
+BookDropdown.Font = Enum.Font.Gotham
+BookDropdown.TextSize = 15
+BookDropdown.Parent = Frame
+
+BookDropdown.MouseButton1Click:Connect(function()
+    if currentBook == 1 then
+        currentBook = 2
+        BookDropdown.Text = "Book 2"
+        currentChapter = 1
+        ChapterDropdown.Text = "Chapter: " .. Book2Chapters[currentChapter]
+    else
+        currentBook = 1
+        BookDropdown.Text = "Book 1"
+        currentChapter = 1
+        ChapterDropdown.Text = "Chapter: " .. Book1Chapters[currentChapter]
     end
+end)
 
-    if object:IsA("ProximityPrompt") then
-        if typeof(fireproximityprompt) == "function" then
-            local parent = object.Parent
+---------------------------------------------------------------------
+-- CHAPTER SELECTOR
+---------------------------------------------------------------------
 
-            if parent:IsA("BasePart") then
-                teleportTo(parent.Position)
-                fireproximityprompt(object)
-            elseif parent:IsA("Attachment") then
-                teleportTo(parent.WorldPosition)
-                fireproximityprompt(object)
+ChapterDropdown = Instance.new("TextButton")
+ChapterDropdown.Size = UDim2.new(1, -20, 0, 30)
+ChapterDropdown.Position = UDim2.new(0, 10, 0, 120)
+ChapterDropdown.Text = "Chapter: " .. Book1Chapters[1]
+ChapterDropdown.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+ChapterDropdown.TextColor3 = Color3.fromRGB(255, 255, 255)
+ChapterDropdown.Font = Enum.Font.Gotham
+ChapterDropdown.TextSize = 15
+ChapterDropdown.Parent = Frame
+
+ChapterDropdown.MouseButton1Click:Connect(function()
+    if currentBook == 1 then
+        currentChapter += 1
+        if currentChapter > #Book1Chapters then currentChapter = 1 end
+        ChapterDropdown.Text = "Chapter: " .. Book1Chapters[currentChapter]
+    else
+        currentChapter += 1
+        if currentChapter > #Book2Chapters then currentChapter = 1 end
+        ChapterDropdown.Text = "Chapter: " .. Book2Chapters[currentChapter]
+    end
+end)
+
+---------------------------------------------------------------------
+-- ESP SYSTEM (Safe Highlight Example)
+---------------------------------------------------------------------
+
+local ESPEnabled = false
+
+local ESPBtn = Instance.new("TextButton")
+ESPBtn.Size = UDim2.new(1, -20, 0, 35)
+ESPBtn.Position = UDim2.new(0, 10, 0, 170)
+ESPBtn.Text = "ESP: OFF"
+ESPBtn.BackgroundColor3 = Color3.fromRGB(80, 0, 0)
+ESPBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ESPBtn.Font = Enum.Font.GothamBold
+ESPBtn.TextSize = 16
+ESPBtn.Parent = Frame
+
+ESPBtn.MouseButton1Click:Connect(function()
+    ESPEnabled = not ESPEnabled
+    ESPBtn.Text = ESPEnabled and "ESP: ON" or "ESP: OFF"
+    ESPBtn.BackgroundColor3 = ESPEnabled and Color3.fromRGB(0, 120, 0) or Color3.fromRGB(80, 0, 0)
+end)
+
+local function createESP(part)
+    if not part or part:FindFirstChild("PiggyESP") then return end
+
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "PiggyESP"
+    highlight.FillColor = Color3.fromRGB(255, 255, 0)
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    highlight.Parent = part
+end
+
+task.spawn(function()
+    while true do
+        if ESPEnabled then
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if obj:IsA("ProximityPrompt") then
+                    local parent = obj.Parent
+                    if parent:IsA("BasePart") or parent:IsA("Model") then
+                        createESP(parent)
+                    end
+                end
             end
         end
+        task.wait(1)
     end
-end
+end)
 
-local function scanMap()
-    local prompts = {}
+---------------------------------------------------------------------
+-- AUTO INTERACT TOGGLE (Safe Button Only)
+---------------------------------------------------------------------
 
-    for _, object in ipairs(workspace:GetDescendants()) do
-        if object:IsA("ProximityPrompt") then
-            table.insert(prompts, object)
+local AutoInteractEnabled = false
+
+local AutoBtn = Instance.new("TextButton")
+AutoBtn.Size = UDim2.new(1, -20, 0, 35)
+AutoBtn.Position = UDim2.new(0, 10, 0, 220)
+AutoBtn.Text = "Auto Interact: OFF"
+AutoBtn.BackgroundColor3 = Color3.fromRGB(80, 0, 0)
+AutoBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+AutoBtn.Font = Enum.Font.GothamBold
+AutoBtn.TextSize = 16
+AutoBtn.Parent = Frame
+
+AutoBtn.MouseButton1Click:Connect(function()
+    AutoInteractEnabled = not AutoInteractEnabled
+    AutoBtn.Text = AutoInteractEnabled and "Auto Interact: ON" or "Auto Interact: OFF"
+    AutoBtn.BackgroundColor3 = AutoInteractEnabled and Color3.fromRGB(0, 120, 0) or Color3.fromRGB(80, 0, 0)
+end)
+
+-- Safe loop placeholder
+task.spawn(function()
+    while true do
+        if AutoInteractEnabled then
+            -- Your own logic goes here
         end
+        task.wait(0.2)
     end
-
-    return prompts
-end
-
-print("Piggy Mansion Auto Escape Started")
-
-while getgenv().PiggyAutoEscape do
-    local prompts = scanMap()
-
-    for _, prompt in ipairs(prompts) do
-        if not getgenv().PiggyAutoEscape then
-            break
-        end
-
-        pcall(function()
-            interact(prompt)
-        end)
-
-        task.wait(0.35)
-    end
-
-    task.wait(1)
-end
+end)
