@@ -3,8 +3,10 @@
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 
 ----------------------------------------------------------------------
 -- 1. BOOK 1 & BOOK 2 CHAPTER PROFILES (INCLUDING MANSION)
@@ -106,7 +108,7 @@ local State = {
 	TargetPart = nil :: BasePart?,
 	PhaseStartedAt = 0,
 	LastTeleportAt = 0,
-	StatusText = "Idle",
+	StatusText = "Idle (Press RightShift or click Toggle)",
 }
 
 ----------------------------------------------------------------------
@@ -268,6 +270,32 @@ local function findInteractivePart(keyword: string): BasePart?
 	return fallbackPart
 end
 
+local function tryFirePrompt(prompt: ProximityPrompt)
+	local env = getfenv()
+	local firePrompt = env["fireproximityprompt"]
+	if type(firePrompt) == "function" then
+		pcall(firePrompt, prompt)
+		return
+	end
+	-- Studio / non-executor fallback
+	pcall(function()
+		prompt:InputHoldBegin()
+		task.delay(0.1, function()
+			if prompt.Parent then
+				prompt:InputHoldEnd()
+			end
+		end)
+	end)
+end
+
+local function tryFireClick(clickDetector: ClickDetector)
+	local env = getfenv()
+	local fireClick = env["fireclickdetector"]
+	if type(fireClick) == "function" then
+		pcall(fireClick, clickDetector)
+	end
+end
+
 local function triggerInteractNear(targetPart: BasePart?)
 	if not targetPart or not targetPart.Parent then
 		return
@@ -280,15 +308,9 @@ local function triggerInteractNear(targetPart: BasePart?)
 	for _, container in ipairs(searchScope) do
 		for _, desc in ipairs(container:GetDescendants()) do
 			if desc:IsA("ProximityPrompt") and desc.Enabled then
-				pcall(function()
-					fireproximityprompt(desc)
-				end)
+				tryFirePrompt(desc)
 			elseif desc:IsA("ClickDetector") then
-				pcall(function()
-					if fireclickdetector then
-						fireclickdetector(desc)
-					end
-				end)
+				tryFireClick(desc)
 			end
 		end
 	end
@@ -335,7 +357,7 @@ local function selectNextTask(): boolean
 			if hasItem(pair.ItemKey) then
 				State.ActivePair = pair
 				State.TargetPart = targetPart
-				setPhase("DELIVERING", "Teleporting to " .. pair.TargetKey)
+				setPhase("DELIVERING", "Delivering " .. pair.ItemKey .. " -> " .. pair.TargetKey)
 				return true
 			else
 				local itemPart = findInteractivePart(pair.ItemKey)
@@ -343,13 +365,13 @@ local function selectNextTask(): boolean
 					State.ActivePair = pair
 					State.ItemPart = itemPart
 					State.TargetPart = targetPart
-					setPhase("FETCHING", "Teleporting to " .. pair.ItemKey)
+					setPhase("FETCHING", "Fetching " .. pair.ItemKey)
 					return true
 				end
 			end
 		end
 	end
-	State.StatusText = "No matching task found"
+	State.StatusText = "No matching item/target found in world"
 	return false
 end
 
@@ -384,7 +406,7 @@ local function stepAutomation()
 			local target = findInteractivePart(pair.TargetKey)
 			if target then
 				State.TargetPart = target
-				setPhase("DELIVERING", "Teleporting to " .. pair.TargetKey)
+				setPhase("DELIVERING", "Delivering " .. pair.ItemKey .. " -> " .. pair.TargetKey)
 			else
 				resetTask()
 			end
@@ -394,4 +416,187 @@ local function stepAutomation()
 		local itemPart = State.ItemPart
 		if not itemPart or not itemPart.Parent then
 			itemPart = findInteractivePart(pair.ItemKey)
-			State.Item
+			State.ItemPart = itemPart
+		end
+
+		if itemPart and itemPart.Parent then
+			teleportToPart(char, root, itemPart)
+			triggerInteractNear(itemPart)
+		else
+			resetTask()
+		end
+
+	elseif State.Phase == "DELIVERING" then
+		local pair = State.ActivePair
+		if not pair then
+			resetTask()
+			return
+		end
+
+		if not hasItem(pair.ItemKey) then
+			setPhase("COMPLETING", "Completed " .. pair.ItemKey)
+			return
+		end
+
+		equipItem(hum, pair.ItemKey)
+
+		local targetPart = State.TargetPart
+		if not targetPart or not targetPart.Parent then
+			targetPart = findInteractivePart(pair.TargetKey)
+			State.TargetPart = targetPart
+		end
+
+		if targetPart and targetPart.Parent then
+			teleportToPart(char, root, targetPart)
+			triggerInteractNear(targetPart)
+		else
+			resetTask()
+		end
+
+	elseif State.Phase == "COMPLETING" then
+		resetTask()
+	end
+end
+
+----------------------------------------------------------------------
+-- 5. GUI SETUP (GUARANTEED VISIBLE IN PLAYERGUI)
+----------------------------------------------------------------------
+local function createGui()
+	local existing = playerGui:FindFirstChild("TaskRunnerGui")
+	if existing then
+		existing:Destroy()
+	end
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "TaskRunnerGui"
+	screenGui.ResetOnSpawn = false
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.DisplayOrder = 100
+	screenGui.Parent = playerGui
+
+	local mainFrame = Instance.new("Frame")
+	mainFrame.Name = "MainFrame"
+	mainFrame.Size = UDim2.fromOffset(250, 148)
+	mainFrame.Position = UDim2.new(0, 18, 0.5, -74)
+	mainFrame.BackgroundColor3 = Color3.fromRGB(24, 26, 32)
+	mainFrame.BorderSizePixel = 0
+	mainFrame.Active = true
+	mainFrame.Draggable = true
+	mainFrame.Parent = screenGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = mainFrame
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Name = "TitleLabel"
+	titleLabel.Size = UDim2.new(1, -16, 0, 26)
+	titleLabel.Position = UDim2.fromOffset(8, 6)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Font = Enum.Font.GothamBold
+	titleLabel.TextSize = 14
+	titleLabel.TextColor3 = Color3.fromRGB(240, 244, 248)
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+	titleLabel.Text = "Task Helper (" .. Config.SelectedChapter .. ")"
+	titleLabel.Parent = mainFrame
+
+	local toggleButton = Instance.new("TextButton")
+	toggleButton.Name = "ToggleButton"
+	toggleButton.Size = UDim2.new(1, -16, 0, 34)
+	toggleButton.Position = UDim2.fromOffset(8, 36)
+	toggleButton.BackgroundColor3 = Color3.fromRGB(180, 55, 55)
+	toggleButton.BorderSizePixel = 0
+	toggleButton.Font = Enum.Font.GothamBold
+	toggleButton.TextSize = 13
+	toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+	toggleButton.Text = "STATUS: OFF"
+	toggleButton.Parent = mainFrame
+
+	local btnCorner = Instance.new("UICorner")
+	btnCorner.CornerRadius = UDim.new(0, 6)
+	btnCorner.Parent = toggleButton
+
+	local chapterButton = Instance.new("TextButton")
+	chapterButton.Name = "ChapterButton"
+	chapterButton.Size = UDim2.new(1, -16, 0, 26)
+	chapterButton.Position = UDim2.fromOffset(8, 76)
+	chapterButton.BackgroundColor3 = Color3.fromRGB(42, 46, 56)
+	chapterButton.BorderSizePixel = 0
+	chapterButton.Font = Enum.Font.GothamMedium
+	chapterButton.TextSize = 12
+	chapterButton.TextColor3 = Color3.fromRGB(215, 222, 232)
+	chapterButton.Text = "Chapter: " .. Config.SelectedChapter .. " (Click to cycle)"
+	chapterButton.Parent = mainFrame
+
+	local chapCorner = Instance.new("UICorner")
+	chapCorner.CornerRadius = UDim.new(0, 6)
+	chapCorner.Parent = chapterButton
+
+	local statusLabel = Instance.new("TextLabel")
+	statusLabel.Name = "StatusLabel"
+	statusLabel.Size = UDim2.new(1, -16, 0, 30)
+	statusLabel.Position = UDim2.fromOffset(8, 108)
+	statusLabel.BackgroundTransparency = 1
+	statusLabel.Font = Enum.Font.Gotham
+	statusLabel.TextSize = 11
+	statusLabel.TextColor3 = Color3.fromRGB(165, 175, 190)
+	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+	statusLabel.TextWrapped = true
+	statusLabel.Text = State.StatusText
+	statusLabel.Parent = mainFrame
+
+	local function refreshToggleVisual()
+		if State.Enabled then
+			toggleButton.Text = "STATUS: ON"
+			toggleButton.BackgroundColor3 = Color3.fromRGB(46, 148, 86)
+		else
+			toggleButton.Text = "STATUS: OFF"
+			toggleButton.BackgroundColor3 = Color3.fromRGB(180, 55, 55)
+		end
+	end
+
+	local function setEnabled(enabled: boolean)
+		State.Enabled = enabled
+		if not enabled then
+			resetTask()
+			State.StatusText = "Paused"
+		end
+		refreshToggleVisual()
+	end
+
+	toggleButton.MouseButton1Click:Connect(function()
+		setEnabled(not State.Enabled)
+	end)
+
+	local chapterOrder = { "Mansion", "School", "Alleys", "Store", "Sewers", "Port", "Default" }
+	chapterButton.MouseButton1Click:Connect(function()
+		local currentIndex = 1
+		for i, name in ipairs(chapterOrder) do
+			if name == Config.SelectedChapter then
+				currentIndex = i
+				break
+			end
+		end
+		local nextIndex = (currentIndex % #chapterOrder) + 1
+		Config.SelectedChapter = chapterOrder[nextIndex]
+		titleLabel.Text = "Task Helper (" .. Config.SelectedChapter .. ")"
+		chapterButton.Text = "Chapter: " .. Config.SelectedChapter .. " (Click to cycle)"
+		resetTask()
+	end)
+
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.RightShift then
+			setEnabled(not State.Enabled)
+		end
+	end)
+
+	RunService.Heartbeat:Connect(function()
+		stepAutomation()
+		statusLabel.Text = State.StatusText
+	end)
+end
+
+createGui()
