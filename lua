@@ -15,8 +15,9 @@ type TaskPair = {
 }
 
 local Config = {
-	MoveSpeed = 24,
-	StepTimeout = 8,
+	TeleportCooldown = 0.45,
+	TeleportHeightOffset = 2.5,
+	StepTimeout = 10,
 	SelectedBook = "Book 2",
 	SelectedChapter = "Mansion",
 
@@ -104,6 +105,7 @@ local State = {
 	ItemPart = nil :: BasePart?,
 	TargetPart = nil :: BasePart?,
 	PhaseStartedAt = 0,
+	LastTeleportAt = 0,
 	StatusText = "Idle",
 }
 
@@ -154,7 +156,24 @@ local function getCharacterParts(): (Model?, Humanoid?, BasePart?)
 	return char, hum, root
 end
 
+local function findMatchingTool(itemKey: string): Tool?
+	local lowerKey = string.lower(itemKey)
+	for _, container in ipairs({ player.Character, player:FindFirstChild("Backpack") }) do
+		if container then
+			for _, obj in ipairs(container:GetChildren()) do
+				if obj:IsA("Tool") and string.find(string.lower(obj.Name), lowerKey, 1, true) then
+					return obj
+				end
+			end
+		end
+	end
+	return nil
+end
+
 local function hasItem(itemKey: string): boolean
+	if findMatchingTool(itemKey) then
+		return true
+	end
 	local lowerKey = string.lower(itemKey)
 	for _, container in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
 		if container then
@@ -168,17 +187,50 @@ local function hasItem(itemKey: string): boolean
 	return false
 end
 
-local function getBasePart(inst: Instance?): BasePart?
+local function equipItem(hum: Humanoid, itemKey: string)
+	local tool = findMatchingTool(itemKey)
+	if tool and tool.Parent ~= player.Character then
+		pcall(function()
+			hum:EquipTool(tool)
+		end)
+	end
+end
+
+local function resolvePartFromInstance(inst: Instance?): BasePart?
 	if not inst then
 		return nil
 	end
 	if inst:IsA("BasePart") then
 		return inst
 	end
+	if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
+		local parent = inst.Parent
+		if parent and parent:IsA("BasePart") then
+			return parent
+		end
+		if parent then
+			return parent:FindFirstChildWhichIsA("BasePart", true)
+		end
+	end
 	return inst:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local function findWorldObject(keyword: string): BasePart?
+local function nameMatchesKeyword(inst: Instance, lowerKey: string): boolean
+	if string.find(string.lower(inst.Name), lowerKey, 1, true) then
+		return true
+	end
+	local parent = inst.Parent
+	if parent and parent ~= workspace and string.find(string.lower(parent.Name), lowerKey, 1, true) then
+		return true
+	end
+	local model = inst:FindFirstAncestorOfClass("Model")
+	if model and model ~= workspace and string.find(string.lower(model.Name), lowerKey, 1, true) then
+		return true
+	end
+	return false
+end
+
+local function findInteractivePart(keyword: string): BasePart?
 	local lowerKey = string.lower(keyword)
 	local searchRoots = {
 		workspace:FindFirstChild("Map"),
@@ -188,48 +240,74 @@ local function findWorldObject(keyword: string): BasePart?
 		workspace,
 	}
 
+	local fallbackPart: BasePart? = nil
+
 	for _, root in ipairs(searchRoots) do
 		if root then
 			for _, desc in ipairs(root:GetDescendants()) do
 				local ancestorModel = desc:FindFirstAncestorOfClass("Model")
 				if not ancestorModel or not Players:GetPlayerFromCharacter(ancestorModel) then
-					if string.find(string.lower(desc.Name), lowerKey, 1, true) then
-						local part = getBasePart(desc)
+					if (desc:IsA("ProximityPrompt") and desc.Enabled) or desc:IsA("ClickDetector") then
+						if nameMatchesKeyword(desc, lowerKey) then
+							local part = resolvePartFromInstance(desc)
+							if part and part.Parent then
+								return part
+							end
+						end
+					elseif not fallbackPart and string.find(string.lower(desc.Name), lowerKey, 1, true) then
+						local part = resolvePartFromInstance(desc)
 						if part and part.Parent then
-							return part
+							fallbackPart = part
 						end
 					end
 				end
 			end
 		end
 	end
-	return nil
+
+	return fallbackPart
 end
 
 local function triggerInteractNear(targetPart: BasePart?)
 	if not targetPart or not targetPart.Parent then
 		return
 	end
-	for _, desc in ipairs(targetPart.Parent:GetDescendants()) do
-		if desc:IsA("ProximityPrompt") and desc.Enabled then
-			fireproximityprompt(desc)
-		elseif desc:IsA("ClickDetector") then
-			fireclickdetector(desc)
-		end
+	local searchScope: { Instance } = { targetPart }
+	if targetPart.Parent and targetPart.Parent ~= workspace then
+		table.insert(searchScope, targetPart.Parent)
 	end
-	for _, desc in ipairs(targetPart:GetDescendants()) do
-		if desc:IsA("ProximityPrompt") and desc.Enabled then
-			fireproximityprompt(desc)
-		elseif desc:IsA("ClickDetector") then
-			fireclickdetector(desc)
+
+	for _, container in ipairs(searchScope) do
+		for _, desc in ipairs(container:GetDescendants()) do
+			if desc:IsA("ProximityPrompt") and desc.Enabled then
+				pcall(function()
+					fireproximityprompt(desc)
+				end)
+			elseif desc:IsA("ClickDetector") then
+				pcall(function()
+					if fireclickdetector then
+						fireclickdetector(desc)
+					end
+				end)
+			end
 		end
 	end
 end
 
-local function moveToPart(root: BasePart, hum: Humanoid, goal: BasePart)
-	hum.WalkSpeed = Config.MoveSpeed
-	if (goal.Position - root.Position).Magnitude > 4 then
-		hum:MoveTo(goal.Position)
+local function teleportToPart(char: Model, root: BasePart, goal: BasePart)
+	local now = os.clock()
+	if (goal.Position - root.Position).Magnitude > 4 and (now - State.LastTeleportAt) >= Config.TeleportCooldown then
+		State.LastTeleportAt = now
+		local destPos = goal.Position + Vector3.new(0, Config.TeleportHeightOffset, 0)
+		local targetCFrame = CFrame.lookAt(destPos, Vector3.new(goal.Position.X, destPos.Y, goal.Position.Z))
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		pcall(function()
+			char:PivotTo(targetCFrame)
+		end)
+		root.CFrame = targetCFrame
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
 	end
 end
 
@@ -252,20 +330,20 @@ end
 local function selectNextTask(): boolean
 	local pairsList = getActiveTaskPairs()
 	for _, pair in ipairs(pairsList) do
-		local targetPart = findWorldObject(pair.TargetKey)
+		local targetPart = findInteractivePart(pair.TargetKey)
 		if targetPart then
 			if hasItem(pair.ItemKey) then
 				State.ActivePair = pair
 				State.TargetPart = targetPart
-				setPhase("DELIVERING", "Inputting " .. pair.ItemKey)
+				setPhase("DELIVERING", "Teleporting to " .. pair.TargetKey)
 				return true
 			else
-				local itemPart = findWorldObject(pair.ItemKey)
+				local itemPart = findInteractivePart(pair.ItemKey)
 				if itemPart then
 					State.ActivePair = pair
 					State.ItemPart = itemPart
 					State.TargetPart = targetPart
-					setPhase("FETCHING", "Getting " .. pair.ItemKey)
+					setPhase("FETCHING", "Teleporting to " .. pair.ItemKey)
 					return true
 				end
 			end
@@ -281,8 +359,8 @@ local function stepAutomation()
 		return
 	end
 
-	local _, hum, root = getCharacterParts()
-	if not hum or not root then
+	local char, hum, root = getCharacterParts()
+	if not char or not hum or not root then
 		State.StatusText = "Waiting for character..."
 		return
 	end
@@ -303,10 +381,10 @@ local function stepAutomation()
 		end
 
 		if hasItem(pair.ItemKey) then
-			local target = findWorldObject(pair.TargetKey)
+			local target = findInteractivePart(pair.TargetKey)
 			if target then
 				State.TargetPart = target
-				setPhase("DELIVERING", "Inputting " .. pair.ItemKey)
+				setPhase("DELIVERING", "Teleporting to " .. pair.TargetKey)
 			else
 				resetTask()
 			end
@@ -315,215 +393,5 @@ local function stepAutomation()
 
 		local itemPart = State.ItemPart
 		if not itemPart or not itemPart.Parent then
-			itemPart = findWorldObject(pair.ItemKey)
-			State.ItemPart = itemPart
-		end
-		if not itemPart then
-			resetTask()
-			return
-		end
-
-		moveToPart(root, hum, itemPart)
-		if (itemPart.Position - root.Position).Magnitude <= 6 then
-			triggerInteractNear(itemPart)
-		end
-
-	elseif State.Phase == "DELIVERING" then
-		local pair = State.ActivePair
-		if not pair then
-			resetTask()
-			return
-		end
-
-		if not hasItem(pair.ItemKey) then
-			setPhase("FETCHING", "Re-getting " .. pair.ItemKey)
-			return
-		end
-
-		local targetPart = State.TargetPart
-		if not targetPart or not targetPart.Parent then
-			targetPart = findWorldObject(pair.TargetKey)
-			State.TargetPart = targetPart
-		end
-		if not targetPart then
-			resetTask()
-			return
-		end
-
-		moveToPart(root, hum, targetPart)
-		if (targetPart.Position - root.Position).Magnitude <= 6 then
-			setPhase("COMPLETING", "Using " .. pair.ItemKey)
-		end
-
-	elseif State.Phase == "COMPLETING" then
-		local pair = State.ActivePair
-		local targetPart = State.TargetPart
-		if not pair or not targetPart or not targetPart.Parent then
-			resetTask()
-			return
-		end
-
-		triggerInteractNear(targetPart)
-		if not hasItem(pair.ItemKey) then
-			resetTask()
-		end
-	end
-end
-
-----------------------------------------------------------------------
--- 5. GUI WITH BOOK SELECTOR & OPEN/CLOSE BUTTONS
-----------------------------------------------------------------------
-local function buildGui()
-	local existing = player:WaitForChild("PlayerGui"):FindFirstChild("PiggyAutoEscapeGui")
-	if existing then
-		existing:Destroy()
-	end
-
-	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "PiggyAutoEscapeGui"
-	screenGui.ResetOnSpawn = false
-	screenGui.Parent = player:WaitForChild("PlayerGui")
-
-	local openBtn = Instance.new("TextButton")
-	openBtn.Name = "OpenButton"
-	openBtn.Size = UDim2.fromOffset(115, 34)
-	openBtn.Position = UDim2.fromOffset(16, 16)
-	openBtn.BackgroundColor3 = Color3.fromRGB(30, 32, 38)
-	openBtn.TextColor3 = Color3.fromRGB(240, 240, 240)
-	openBtn.Font = Enum.Font.GothamBold
-	openBtn.TextSize = 13
-	openBtn.Text = "Open Menu"
-	openBtn.Visible = false
-	openBtn.Parent = screenGui
-
-	Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
-
-	local panel = Instance.new("Frame")
-	panel.Name = "MainPanel"
-	panel.Size = UDim2.fromOffset(250, 182)
-	panel.Position = UDim2.fromOffset(16, 16)
-	panel.BackgroundColor3 = Color3.fromRGB(24, 26, 31)
-	panel.BorderSizePixel = 0
-	panel.Active = true
-	panel.Draggable = true
-	panel.Parent = screenGui
-
-	Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 10)
-
-	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(1, -44, 0, 32)
-	titleLabel.Position = UDim2.fromOffset(12, 4)
-	titleLabel.BackgroundTransparency = 1
-	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-	titleLabel.Font = Enum.Font.GothamBold
-	titleLabel.TextSize = 14
-	titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	titleLabel.Text = "Piggy Book 1 & 2 Runner"
-	titleLabel.Parent = panel
-
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Name = "CloseButton"
-	closeBtn.Size = UDim2.fromOffset(28, 28)
-	closeBtn.Position = UDim2.new(1, -34, 0, 6)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(170, 52, 52)
-	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	closeBtn.Font = Enum.Font.GothamBold
-	closeBtn.TextSize = 14
-	closeBtn.Text = "X"
-	closeBtn.Parent = panel
-
-	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
-
-	local bookBtn = Instance.new("TextButton")
-	bookBtn.Name = "BookModeButton"
-	bookBtn.Size = UDim2.new(1, -24, 0, 28)
-	bookBtn.Position = UDim2.fromOffset(12, 42)
-	bookBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 62)
-	bookBtn.TextColor3 = Color3.fromRGB(235, 240, 255)
-	bookBtn.Font = Enum.Font.GothamBold
-	bookBtn.TextSize = 12
-	bookBtn.Text = "Mode: " .. Config.SelectedBook .. " (" .. Config.SelectedChapter .. ")"
-	bookBtn.Parent = panel
-
-	Instance.new("UICorner", bookBtn).CornerRadius = UDim.new(0, 6)
-
-	local statusLabel = Instance.new("TextLabel")
-	statusLabel.Size = UDim2.new(1, -24, 0, 24)
-	statusLabel.Position = UDim2.fromOffset(12, 76)
-	statusLabel.BackgroundTransparency = 1
-	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-	statusLabel.Font = Enum.Font.Gotham
-	statusLabel.TextSize = 12
-	statusLabel.TextColor3 = Color3.fromRGB(185, 192, 205)
-	statusLabel.Text = "Status: Paused"
-	statusLabel.Parent = panel
-
-	local toggleBtn = Instance.new("TextButton")
-	toggleBtn.Name = "ToggleAutoButton"
-	toggleBtn.Size = UDim2.new(1, -24, 0, 42)
-	toggleBtn.Position = UDim2.fromOffset(12, 112)
-	toggleBtn.BackgroundColor3 = Color3.fromRGB(52, 130, 82)
-	toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	toggleBtn.Font = Enum.Font.GothamBold
-	toggleBtn.TextSize = 13
-	toggleBtn.Text = "Start Auto Task"
-	toggleBtn.Parent = panel
-
-	Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 8)
-
-	local cycleOptions = {
-		{ Book = "Book 2", Chapter = "Mansion" },
-		{ Book = "Book 1", Chapter = "Default" },
-		{ Book = "Book 1", Chapter = "School" },
-		{ Book = "Book 2", Chapter = "Default" },
-		{ Book = "Book 2", Chapter = "Alleys" },
-		{ Book = "Book 2", Chapter = "Store" },
-		{ Book = "Book 2", Chapter = "Sewers" },
-		{ Book = "Book 2", Chapter = "Port" },
-	}
-	local cycleIndex = 1
-
-	bookBtn.MouseButton1Click:Connect(function()
-		cycleIndex = (cycleIndex % #cycleOptions) + 1
-		local opt = cycleOptions[cycleIndex]
-		Config.SelectedBook = opt.Book
-		Config.SelectedChapter = opt.Chapter
-		resetTask()
-		bookBtn.Text = "Mode: " .. opt.Book .. " (" .. opt.Chapter .. ")"
-	end)
-
-	closeBtn.MouseButton1Click:Connect(function()
-		panel.Visible = false
-		openBtn.Visible = true
-	end)
-
-	openBtn.MouseButton1Click:Connect(function()
-		panel.Visible = true
-		openBtn.Visible = false
-	end)
-
-	toggleBtn.MouseButton1Click:Connect(function()
-		State.Enabled = not State.Enabled
-		if not State.Enabled then
-			resetTask()
-			toggleBtn.Text = "Start Auto Task"
-			toggleBtn.BackgroundColor3 = Color3.fromRGB(52, 130, 82)
-		else
-			toggleBtn.Text = "Stop Auto Task"
-			toggleBtn.BackgroundColor3 = Color3.fromRGB(180, 95, 35)
-		end
-	end)
-
-	RunService.RenderStepped:Connect(function()
-		statusLabel.Text = "Status: " .. State.StatusText
-	end)
-end
-
-buildGui()
-
-task.spawn(function()
-	while true do
-		stepAutomation()
-		task.wait(0.15)
-	end
-end)
+			itemPart = findInteractivePart(pair.ItemKey)
+			State.Item
