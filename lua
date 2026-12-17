@@ -1,4 +1,3 @@
---!strict
 -- Place in StarterPlayerScripts or your executor's auto-run script
 
 local Players = game:GetService("Players")
@@ -221,6 +220,12 @@ local function nameMatchesKeyword(inst: Instance, lowerKey: string): boolean
 	if string.find(string.lower(inst.Name), lowerKey, 1, true) then
 		return true
 	end
+	if inst:IsA("ProximityPrompt") then
+		local combined = string.lower(inst.ActionText .. " " .. inst.ObjectText)
+		if string.find(combined, lowerKey, 1, true) then
+			return true
+		end
+	end
 	local parent = inst.Parent
 	if parent and parent ~= workspace and string.find(string.lower(parent.Name), lowerKey, 1, true) then
 		return true
@@ -242,6 +247,7 @@ local function findInteractivePart(keyword: string): BasePart?
 		workspace,
 	}
 
+	local disabledPromptPart: BasePart? = nil
 	local fallbackPart: BasePart? = nil
 
 	for _, root in ipairs(searchRoots) do
@@ -256,6 +262,11 @@ local function findInteractivePart(keyword: string): BasePart?
 								return part
 							end
 						end
+					elseif desc:IsA("ProximityPrompt") and nameMatchesKeyword(desc, lowerKey) and not disabledPromptPart then
+						local part = resolvePartFromInstance(desc)
+						if part and part.Parent then
+							disabledPromptPart = part
+						end
 					elseif not fallbackPart and string.find(string.lower(desc.Name), lowerKey, 1, true) then
 						local part = resolvePartFromInstance(desc)
 						if part and part.Parent then
@@ -267,7 +278,7 @@ local function findInteractivePart(keyword: string): BasePart?
 		end
 	end
 
-	return fallbackPart
+	return disabledPromptPart or fallbackPart
 end
 
 local function tryFirePrompt(prompt: ProximityPrompt)
@@ -352,23 +363,20 @@ end
 local function selectNextTask(): boolean
 	local pairsList = getActiveTaskPairs()
 	for _, pair in ipairs(pairsList) do
+		local itemPart = findInteractivePart(pair.ItemKey)
 		local targetPart = findInteractivePart(pair.TargetKey)
-		if targetPart then
-			if hasItem(pair.ItemKey) then
-				State.ActivePair = pair
-				State.TargetPart = targetPart
-				setPhase("DELIVERING", "Delivering " .. pair.ItemKey .. " -> " .. pair.TargetKey)
-				return true
-			else
-				local itemPart = findInteractivePart(pair.ItemKey)
-				if itemPart then
-					State.ActivePair = pair
-					State.ItemPart = itemPart
-					State.TargetPart = targetPart
-					setPhase("FETCHING", "Fetching " .. pair.ItemKey)
-					return true
-				end
-			end
+
+		if hasItem(pair.ItemKey) and targetPart then
+			State.ActivePair = pair
+			State.TargetPart = targetPart
+			setPhase("DELIVERING", "Delivering " .. pair.ItemKey .. " -> " .. pair.TargetKey)
+			return true
+		elseif itemPart then
+			State.ActivePair = pair
+			State.ItemPart = itemPart
+			State.TargetPart = targetPart
+			setPhase("FETCHING", "Fetching " .. pair.ItemKey)
+			return true
 		end
 	end
 	State.StatusText = "No matching item/target found in world"
