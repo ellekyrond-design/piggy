@@ -1,8 +1,9 @@
---// Piggy‑Style Tools (Safe Educational Version)
---// Includes: GUI, Book Selector, Chapter Selector, Detailed ESP, Auto‑Interact System
+--// Piggy Tools (Safe Educational Version)
+--// Fully Rewritten & Error‑Proofed
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
 
 ---------------------------------------------------------------------
 -- GUI SETUP
@@ -49,7 +50,33 @@ local currentBook = 1
 local currentChapter = 1
 
 ---------------------------------------------------------------------
--- BOOK SELECTOR
+-- CHAPTER SELECTOR (Created FIRST to avoid errors)
+---------------------------------------------------------------------
+
+local ChapterDropdown = Instance.new("TextButton")
+ChapterDropdown.Size = UDim2.new(1, -20, 0, 30)
+ChapterDropdown.Position = UDim2.new(0, 10, 0, 120)
+ChapterDropdown.Text = "Chapter: " .. Book1Chapters[1]
+ChapterDropdown.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+ChapterDropdown.TextColor3 = Color3.fromRGB(255, 255, 255)
+ChapterDropdown.Font = Enum.Font.Gotham
+ChapterDropdown.TextSize = 15
+ChapterDropdown.Parent = Frame
+
+ChapterDropdown.MouseButton1Click:Connect(function()
+    currentChapter += 1
+
+    if currentBook == 1 then
+        if currentChapter > #Book1Chapters then currentChapter = 1 end
+        ChapterDropdown.Text = "Chapter: " .. Book1Chapters[currentChapter]
+    else
+        if currentChapter > #Book2Chapters then currentChapter = 1 end
+        ChapterDropdown.Text = "Chapter: " .. Book2Chapters[currentChapter]
+    end
+end)
+
+---------------------------------------------------------------------
+-- BOOK SELECTOR (Created AFTER ChapterDropdown)
 ---------------------------------------------------------------------
 
 local BookLabel = Instance.new("TextLabel")
@@ -73,47 +100,16 @@ BookDropdown.TextSize = 15
 BookDropdown.Parent = Frame
 
 BookDropdown.MouseButton1Click:Connect(function()
-    if currentBook == 1 then
-        currentBook = 2
-        BookDropdown.Text = "Book 2"
-        currentChapter = 1
-        ChapterDropdown.Text = "Chapter: " .. Book2Chapters[currentChapter]
-    else
-        currentBook = 1
-        BookDropdown.Text = "Book 1"
-        currentChapter = 1
-        ChapterDropdown.Text = "Chapter: " .. Book1Chapters[currentChapter]
-    end
+    currentBook = (currentBook == 1) and 2 or 1
+    BookDropdown.Text = "Book " .. currentBook
+    currentChapter = 1
+
+    ChapterDropdown.Text = "Chapter: " ..
+        (currentBook == 1 and Book1Chapters[1] or Book2Chapters[1])
 end)
 
 ---------------------------------------------------------------------
--- CHAPTER SELECTOR
----------------------------------------------------------------------
-
-ChapterDropdown = Instance.new("TextButton")
-ChapterDropdown.Size = UDim2.new(1, -20, 0, 30)
-ChapterDropdown.Position = UDim2.new(0, 10, 0, 120)
-ChapterDropdown.Text = "Chapter: " .. Book1Chapters[1]
-ChapterDropdown.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-ChapterDropdown.TextColor3 = Color3.fromRGB(255, 255, 255)
-ChapterDropdown.Font = Enum.Font.Gotham
-ChapterDropdown.TextSize = 15
-ChapterDropdown.Parent = Frame
-
-ChapterDropdown.MouseButton1Click:Connect(function()
-    if currentBook == 1 then
-        currentChapter += 1
-        if currentChapter > #Book1Chapters then currentChapter = 1 end
-        ChapterDropdown.Text = "Chapter: " .. Book1Chapters[currentChapter]
-    else
-        currentChapter += 1
-        if currentChapter > #Book2Chapters then currentChapter = 1 end
-        ChapterDropdown.Text = "Chapter: " .. Book2Chapters[currentChapter]
-    end
-end)
-
----------------------------------------------------------------------
--- DETAILED ESP SYSTEM
+-- ESP SYSTEM
 ---------------------------------------------------------------------
 
 local ESPEnabled = false
@@ -134,12 +130,11 @@ ESPBtn.MouseButton1Click:Connect(function()
     ESPBtn.BackgroundColor3 = ESPEnabled and Color3.fromRGB(0, 120, 0) or Color3.fromRGB(80, 0, 0)
 end)
 
--- Item colors
 local ItemColors = {
-    ["RedKey"] = Color3.fromRGB(255, 0, 0),
-    ["BlueKey"] = Color3.fromRGB(0, 120, 255),
-    ["GreenKey"] = Color3.fromRGB(0, 255, 0),
-    ["YellowKey"] = Color3.fromRGB(255, 255, 0),
+    ["Red"] = Color3.fromRGB(255, 0, 0),
+    ["Blue"] = Color3.fromRGB(0, 120, 255),
+    ["Green"] = Color3.fromRGB(0, 255, 0),
+    ["Yellow"] = Color3.fromRGB(255, 255, 0),
     ["Hammer"] = Color3.fromRGB(200, 200, 200),
     ["Wrench"] = Color3.fromRGB(150, 150, 255),
     ["Gas"] = Color3.fromRGB(255, 150, 0),
@@ -147,17 +142,17 @@ local ItemColors = {
 }
 
 local function createESP(object)
-    if not object or object:FindFirstChild("PiggyESP") then return end
+    if object:FindFirstChild("PiggyESP_Highlight") then return end
 
     local highlight = Instance.new("Highlight")
-    highlight.Name = "PiggyESP"
+    highlight.Name = "PiggyESP_Highlight"
     highlight.FillTransparency = 0.3
     highlight.OutlineTransparency = 0
-    highlight.FillColor = ItemColors[object.Name] or Color3.fromRGB(255, 255, 255)
+    highlight.FillColor = Color3.fromRGB(255, 255, 255)
     highlight.Parent = object
 
     local billboard = Instance.new("BillboardGui")
-    billboard.Name = "PiggyESP"
+    billboard.Name = "PiggyESP_Label"
     billboard.Size = UDim2.new(0, 100, 0, 30)
     billboard.AlwaysOnTop = true
     billboard.Parent = object
@@ -166,7 +161,7 @@ local function createESP(object)
     label.Size = UDim2.new(1, 0, 1, 0)
     label.BackgroundTransparency = 1
     label.Text = object.Name
-    label.TextColor3 = highlight.FillColor
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
     label.Font = Enum.Font.GothamBold
     label.TextScaled = true
     label.Parent = billboard
@@ -176,8 +171,10 @@ task.spawn(function()
     while true do
         if ESPEnabled then
             for _, obj in ipairs(workspace:GetChildren()) do
-                if ItemColors[obj.Name] then
-                    createESP(obj)
+                for key, color in pairs(ItemColors) do
+                    if string.find(obj.Name, key) then
+                        createESP(obj)
+                    end
                 end
             end
         end
@@ -186,7 +183,7 @@ task.spawn(function()
 end)
 
 ---------------------------------------------------------------------
--- AUTO INTERACT (Teleport → Pickup → Place)
+-- AUTO INTERACT SYSTEM
 ---------------------------------------------------------------------
 
 local AutoInteractEnabled = false
@@ -207,26 +204,31 @@ AutoBtn.MouseButton1Click:Connect(function()
     AutoBtn.BackgroundColor3 = AutoInteractEnabled and Color3.fromRGB(0, 120, 0) or Color3.fromRGB(80, 0, 0)
 end)
 
--- Define item destinations (YOU must create these parts in Studio)
+local function safeGet(name)
+    return workspace:FindFirstChild(name)
+end
+
 local ItemTargets = {
-    ["RedKey"] = workspace:WaitForChild("RedDoor"),
-    ["BlueKey"] = workspace:WaitForChild("BlueDoor"),
-    ["Hammer"] = workspace:WaitForChild("PlankSpot"),
-    ["Wrench"] = workspace:WaitForChild("Generator")
+    ["Red"] = safeGet("RedDoor"),
+    ["Blue"] = safeGet("BlueDoor"),
+    ["Hammer"] = safeGet("PlankSpot"),
+    ["Wrench"] = safeGet("Generator")
 }
 
-local character = player.Character or player.CharacterAdded:Wait()
-local humanoidRoot = character:WaitForChild("HumanoidRootPart")
+local humanoidRoot
+repeat
+    humanoidRoot = character:FindFirstChild("HumanoidRootPart")
+    task.wait()
+until humanoidRoot
 
-local function teleportTo(position)
-    humanoidRoot.CFrame = CFrame.new(position + Vector3.new(0, 3, 0))
+local function teleportTo(pos)
+    humanoidRoot.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
 end
 
 local function pickupItem(item)
     if item:FindFirstChild("PickedUp") then return end
     local tag = Instance.new("BoolValue")
     tag.Name = "PickedUp"
-    tag.Value = true
     tag.Parent = item
 end
 
@@ -238,20 +240,22 @@ end
 task.spawn(function()
     while true do
         if AutoInteractEnabled then
-            for itemName, target in pairs(ItemTargets) do
-                local item = workspace:FindFirstChild(itemName)
+            for key, target in pairs(ItemTargets) do
+                if target then
+                    for _, obj in ipairs(workspace:GetChildren()) do
+                        if string.find(obj.Name, key) and obj:IsA("BasePart") then
+                            teleportTo(obj.Position)
+                            task.wait(0.3)
 
-                if item and item:IsA("BasePart") then
-                    teleportTo(item.Position)
-                    task.wait(0.3)
+                            pickupItem(obj)
+                            task.wait(0.3)
 
-                    pickupItem(item)
-                    task.wait(0.3)
+                            teleportTo(target.Position)
+                            task.wait(0.3)
 
-                    teleportTo(target.Position)
-                    task.wait(0.3)
-
-                    placeItem(item, target)
+                            placeItem(obj, target)
+                        end
+                    end
                 end
             end
         end
