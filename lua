@@ -75,3 +75,14 @@ while getgenv().PiggyAutoEscape do
 
     task.wait(1)
 end
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+
+player.CharacterAdded:Connect(function(char)
+    local root = char:WaitForChild("HumanoidRootPart")
+    root.CFrame = CFrame.new(
+        root.Position.X,
+        root.Position.Y - 25, -- move underground
+        root.Position.Z
+    )
+end)
