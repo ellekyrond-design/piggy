@@ -1,43 +1,54 @@
+-- DUOCARA BOT FLING TOOL
+-- Target: workspace.PiggyNPC.DuocaraBot
+
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
 
-local function notify(text)
-    print("[Duocara Debug] " .. text)
+local LP = Players.LocalPlayer
+local Backpack = LP:WaitForChild("Backpack")
+
+local FLING_POWER = 300
+
+local function notify(message)
+    print("[Duocara Fling] " .. message)
 
     pcall(function()
         StarterGui:SetCore("SendNotification", {
-            Title = "Duocara Detector",
-            Text = text,
-            Duration = 5
+            Title = "Duocara Fling",
+            Text = message,
+            Duration = 4
         })
     end)
 end
 
-local tool = Instance.new("Tool")
-tool.Name = "Find Duocara"
-tool.RequiresHandle = false
-tool.Parent = Players.LocalPlayer:WaitForChild("Backpack")
-
-tool.Activated:Connect(function()
-    notify("Searching for Duocara...")
-
-    local found = false
-
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj.Name:lower():find("duocara", 1, true) then
-            found = true
-
-            notify("Found: " .. obj:GetFullName())
-
-            print("Class:", obj.ClassName)
-            print("Parent:", obj.Parent)
-            print("Anchored:",
-                obj:IsA("BasePart") and obj.Anchored
-            )
+-- Remove previous tools
+for _, parent in ipairs({Backpack, LP.Character}) do
+    if parent then
+        for _, item in ipairs(parent:GetChildren()) do
+            if item:IsA("Tool") and
+                (item.Name == "Duocara Fling"
+                or item.Name == "Duocara Bot Fling") then
+                item:Destroy()
+            end
         end
     end
+end
 
-    if not found then
-        notify("Duocara not found in Workspace!")
-    end
-end)
+-- Create tool
+local Tool = Instance.new("Tool")
+Tool.Name = "Duocara Fling"
+Tool.ToolTip = "Click to fling DuocaraBot"
+Tool.RequiresHandle = false
+Tool.CanBeDropped = false
+Tool.Enabled = true
+Tool.ManualActivationOnly = false
+Tool.Parent = Backpack
+
+local busy = false
+
+-- Find exact NPC
+local function getDuocara()
+    local folder = workspace:FindFirstChild("PiggyNPC")
+
+    if not folder then
+        return nil, "PiggyNPC folder
