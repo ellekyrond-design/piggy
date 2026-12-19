@@ -1,39 +1,43 @@
 local Players = game:GetService("Players")
-local LP = Players.LocalPlayer
+local StarterGui = game:GetService("StarterGui")
 
-local Tool = Instance.new("Tool")
-Tool.Name = "Duocara Bot Fling"
-Tool.RequiresHandle = false
-Tool.CanBeDropped = false
-Tool.Parent = LP:WaitForChild("Backpack")
+local function notify(text)
+    print("[Duocara Debug] " .. text)
 
-local function findDuocara()
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("Model") and obj.Name == "Duocara" then
-            return obj
-        end
-    end
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = "Duocara Detector",
+            Text = text,
+            Duration = 5
+        })
+    end)
 end
 
-Tool.Activated:Connect(function()
-    local bot = findDuocara()
+local tool = Instance.new("Tool")
+tool.Name = "Find Duocara"
+tool.RequiresHandle = false
+tool.Parent = Players.LocalPlayer:WaitForChild("Backpack")
 
-    if not bot then
-        warn("Duocara bot not found!")
-        return
+tool.Activated:Connect(function()
+    notify("Searching for Duocara...")
+
+    local found = false
+
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj.Name:lower():find("duocara", 1, true) then
+            found = true
+
+            notify("Found: " .. obj:GetFullName())
+
+            print("Class:", obj.ClassName)
+            print("Parent:", obj.Parent)
+            print("Anchored:",
+                obj:IsA("BasePart") and obj.Anchored
+            )
+        end
     end
 
-    local root = bot:FindFirstChild("HumanoidRootPart")
-        or bot.PrimaryPart
-
-    if not root then
-        warn("Duocara has no root part!")
-        return
+    if not found then
+        notify("Duocara not found in Workspace!")
     end
-
-    root:ApplyImpulse(
-        Vector3.new(0, 200, 0) * root.AssemblyMass
-    )
-
-    print("Attempted to fling Duocara!")
 end)
