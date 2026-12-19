@@ -1,67 +1,39 @@
 local Players = game:GetService("Players")
-local StarterGui = game:GetService("StarterGui")
+local LP = Players.LocalPlayer
 
-local LocalPlayer = Players.LocalPlayer
-local TargetName = "duocara"
-
-local function notify(message)
-    print("[Duocara Tool] " .. message)
-
-    pcall(function()
-        StarterGui:SetCore("SendNotification", {
-            Title = "Duocara Fling",
-            Text = message,
-            Duration = 4
-        })
-    end)
-end
-
--- Remove previous tool
-local function removeOld(parent)
-    local old = parent:FindFirstChild("Duocara Fling")
-    if old then
-        old:Destroy()
-    end
-end
-
-removeOld(LocalPlayer.Backpack)
-
-if LocalPlayer.Character then
-    removeOld(LocalPlayer.Character)
-end
-
--- Create tool
 local Tool = Instance.new("Tool")
-Tool.Name = "Duocara Fling"
+Tool.Name = "Duocara Bot Fling"
 Tool.RequiresHandle = false
 Tool.CanBeDropped = false
-Tool.Enabled = true
-Tool.Parent = LocalPlayer:WaitForChild("Backpack")
+Tool.Parent = LP:WaitForChild("Backpack")
 
-Tool.Equipped:Connect(function()
-    notify("Tool equipped! Click to activate.")
-end)
+local function findDuocara()
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("Model") and obj.Name == "Duocara" then
+            return obj
+        end
+    end
+end
 
 Tool.Activated:Connect(function()
-    notify("Tool activated!")
+    local bot = findDuocara()
 
-    local target = Players:FindFirstChild(TargetName)
-
-    if not target then
-        notify("Player 'duocara' is not in this server!")
+    if not bot then
+        warn("Duocara bot not found!")
         return
     end
 
-    local character = target.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
+    local root = bot:FindFirstChild("HumanoidRootPart")
+        or bot.PrimaryPart
 
     if not root then
-        notify("Target character is unavailable!")
+        warn("Duocara has no root part!")
         return
     end
 
-    notify("Target found: " .. target.Name)
-    notify("Tool is working, but fling physics are not guaranteed.")
-end)
+    root:ApplyImpulse(
+        Vector3.new(0, 200, 0) * root.AssemblyMass
+    )
 
-notify("Diagnostic tool loaded!")
+    print("Attempted to fling Duocara!")
+end)
